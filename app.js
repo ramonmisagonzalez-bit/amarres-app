@@ -671,7 +671,7 @@
           break;
         }
         case 'removeMember': { if (!confirm('¿Quitar el acceso a esta persona?')) break; const r = await sb.rpc('remove_member', { p_port: ME.port_id, p_user: d.id }); if (r.error) toast(r.error.message); else route(); break; }
-        case 'enterPort': ui.port = d.id; saveUI(); location.hash = 'oficina'; await start(); break;
+        case 'enterPort': ui.port = d.id; saveUI(); location.hash = d.view || 'oficina'; await start(); break;
         case 'createPort': {
           const n = $('#newPort').value.trim(); if (!n) break;
           const r = await sb.rpc('create_port', { p_name: n }); if (r.error) { toast(r.error.message); break; }
@@ -915,9 +915,10 @@
         <div class="kpi"><span class="muted">Incidencias abiertas</span><b>${tot('open_incidents')}</b></div></div>
       <div class="card" style="overflow-x:auto"><table><tr><th>Puerto</th><th>Barcos activos</th><th>Revisiones mes</th><th>Incidencias</th><th>Personas</th><th></th></tr>
         ${rows.map((x) => `<tr><td><b>${esc(x.name)}</b><div class="muted">desde ${new Date(x.created_at).toLocaleDateString('es-ES')}</div></td><td>${x.active_boats} / ${x.boats}</td><td>${x.visits_done_month} / ${x.visits_month}</td><td>${x.open_incidents}</td><td>${x.people}</td>
-          <td><button class="btn small" data-act="enterPort" data-id="${x.port_id}">Entrar</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Aún no hay puertos.</td></tr>'}</table></div>
+          <td><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="btn small" data-act="enterPort" data-id="${x.port_id}" data-view="oficina">Oficina</button><button class="btn small ghost" data-act="enterPort" data-id="${x.port_id}" data-view="revisor">Revisor</button><button class="btn small ghost" data-act="enterPort" data-id="${x.port_id}" data-view="propietario">Propietario</button></div></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Aún no hay puertos.</td></tr>'}</table></div>
       <div class="card"><h2>Nuevo puerto</h2><div class="actions" style="margin-top:0"><input id="newPort" placeholder="Nombre del puerto"><button class="btn" data-act="createPort">Crear</button></div>
-        <p class="muted">Después entra en el puerto, ve a Ajustes y añade a su oficina (la persona tiene que haber creado antes su cuenta).</p>
+        <p class="muted">Con los botones de cada puerto lo ves como lo vería su oficina, su revisor o un propietario. Dentro, arriba a la derecha puedes cambiar de vista y volver a Admin.</p>
+        <p class="muted">Después de crear un puerto, entra como Oficina, ve a Ajustes y añade a su oficina (la persona tiene que haber creado antes su cuenta).</p>
         <div class="actions"><button class="btn small ghost" data-act="logout">Cerrar sesión</button></div></div>`;
   }
   function noPortView() {
