@@ -1,0 +1,9 @@
+{
+  "name": "AMARRES · Revisiones visuales",
+  "short_name": "AMARRES",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f4f6f8",
+  "theme_color": "#0f5c7a",
+  "lang": "es"
+}
