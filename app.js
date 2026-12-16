@@ -159,7 +159,8 @@
   function reviewDatesOfMonth(month) {
     const [y, m] = month.split('-').map(Number);
     const out = []; const d = new Date(y, m - 1, 1);
-    while (d.getMonth() === m - 1) { if (S.port.reviewDays.includes(d.getDay())) out.push(ymd(d)); d.setDate(d.getDate() + 1); }
+    const ov = S.port.dayOverrides || {};
+    while (d.getMonth() === m - 1) { const k = ymd(d); if (k in ov ? ov[k] : S.port.reviewDays.includes(d.getDay())) out.push(k); d.setDate(d.getDate() + 1); }
     return out;
   }
   // Dos revisiones ordinarias por barco activo: una en cada quincena.
@@ -345,7 +346,20 @@
           <span class="pill s-${v.status}">${VISIT_STATUS[v.status]}</span></div></div>`;
       }).join('')}</div>`;
     }).join('');
+    const [cy, cm] = m.split('-').map(Number);
+    const first = new Date(cy, cm - 1, 1); const lead = (first.getDay() + 6) % 7;
+    const active = new Set(reviewDatesOfMonth(m));
+    const cells = [];
+    for (let i = 0; i < lead; i++) cells.push('<div></div>');
+    for (let d = new Date(first); d.getMonth() === cm - 1; d.setDate(d.getDate() + 1)) {
+      const k = ymd(d); const n = (byDate[k] || []).length;
+      cells.push(`<button class="calday${active.has(k) ? ' on' : ''}" data-act="toggleDay" data-day="${k}" title="${active.has(k) ? 'Día de revisión: pulsa para quitarlo' : 'Pulsa para hacerlo día de revisión'}">${d.getDate()}${n ? `<small>${n}</small>` : ''}</button>`);
+    }
+    const calGrid = `<div class="calgrid">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((x) => `<div class="muted" style="text-align:center">${x}</div>`).join('')}${cells.join('')}</div>`;
     return `<h1>Calendario</h1>
+      <div class="card"><h2>Días de revisión de ${esc(monthLabel(m))}</h2>
+        <p class="muted">Pulsa un día para activarlo o quitarlo. Los propietarios solo pueden elegir entre los días marcados. Por defecto se marcan los días de la semana fijados en Ajustes; aquí puedes cambiar días concretos (festivos, temporales, falta de personal…).</p>
+        ${calGrid}</div>
       <div class="card"><div class="actions" style="margin-top:0;align-items:center">
         <input type="month" id="monthPick" value="${m}" style="width:auto">
         <button class="btn" data-act="plan">Planificar el mes</button>
@@ -407,7 +421,7 @@
       <div class="card"><h2>Puerto</h2>
         <label class="f">Nombre del puerto</label><input data-port="name" value="${esc(p.name)}">
         <label class="f">Los propietarios pueden elegir sus días del mes siguiente hasta el día</label><input type="number" min="1" max="28" data-port="prefsCutoffDay" value="${p.prefsCutoffDay || 25}">
-        <label class="f">Días de revisión</label><div class="actions" style="margin-top:0">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<label><input type="checkbox" data-reviewday="${d}" style="width:auto"${p.reviewDays.includes(d) ? ' checked' : ''}> ${WEEKDAYS[d]}</label>`).join('')}</div>
+        <label class="f">Días de revisión habituales (puedes cambiar días concretos en Calendario)</label><div class="actions" style="margin-top:0">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<label><input type="checkbox" data-reviewday="${d}" style="width:auto"${p.reviewDays.includes(d) ? ' checked' : ''}> ${WEEKDAYS[d]}</label>`).join('')}</div>
         <label class="f">Atraques por pantalán (para el plano), ej. A:14, B:32, C:16</label><input data-port="berthsByPantalan" value="${esc(Object.entries(p.berthsByPantalan).map(([k, v]) => k + ':' + v).join(', '))}">
         <label class="f">Plano del puerto (imagen, opcional)</label><input type="file" id="mapFile" accept="image/*">
       </div>
@@ -676,6 +690,15 @@
           const i = S.prefs.findIndex((x) => x.id === pid); if (i >= 0) S.prefs[i] = rec; else S.prefs.push(rec);
           if (CLOUD) { synced.prefs = synced.prefs || {}; synced.prefs[pid] = JSON.stringify(rec); }
           save(); route(); toast('Días guardados.'); break;
+        }
+        case 'toggleDay': {
+          const k = d.day; const dt = new Date(k + 'T12:00');
+          const isOn = reviewDatesOfMonth(monthOf(k)).includes(k);
+          const def = S.port.reviewDays.includes(dt.getDay());
+          S.port.dayOverrides = S.port.dayOverrides || {};
+          if (!isOn === def) delete S.port.dayOverrides[k]; else S.port.dayOverrides[k] = !isOn;
+          if (isOn && S.visits.some((v) => v.date === k && !v.closedAt)) toast('Ojo: ese día ya tiene revisiones planificadas. Muévelas o vuelve a planificar el mes.', 4500);
+          save(); route(); break;
         }
         case 'gotoDate': ui.revDate = d.date; saveUI(); route(); break;
         case 'quote': {

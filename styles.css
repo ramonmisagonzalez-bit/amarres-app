@@ -72,3 +72,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase}
 @media print{.top,.banner,.tabs,.actions,nav{display:none}.card{border:0}}
 .point .pill{align-self:flex-start;flex-shrink:0}
 [hidden]{display:none!important}
+.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;max-width:420px}
+.calday{border:1px solid var(--line);background:#fff;border-radius:7px;padding:8px 0;font:inherit;cursor:pointer;position:relative}
+.calday.on{background:var(--sea);color:#fff;border-color:var(--sea);font-weight:700}
+.calday small{position:absolute;top:1px;right:4px;font-size:10px;opacity:.85}
