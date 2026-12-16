@@ -289,7 +289,7 @@
       <tr>
         <td><b>${esc(b.berth)}</b></td>
         <td>${esc(b.name)}<div class="muted">${esc(b.model)} ${b.eslora ? esc(b.eslora) + ' m' : ''}</div></td>
-        <td>${esc(b.owner)}<div class="muted">${esc(b.contact)}</div></td>
+        <td>${esc(b.owner)}<div class="muted">${esc(b.contact)}${b.email ? ' · ' + esc(b.email) : ''}</div></td>
         <td><select data-boat="${b.id}" data-field="modalidad"><option value="exterior"${b.modalidad === 'exterior' ? ' selected' : ''}>Exterior</option><option value="interior"${b.modalidad === 'interior' ? ' selected' : ''}>Exterior + interior</option></select>
           ${b.modalidad === 'interior' && !b.authInterior ? '<div class="muted" style="color:var(--bad)">Falta autorización interior</div>' : ''}</td>
         <td><label><input type="checkbox" data-boat="${b.id}" data-field="authInterior"${b.authInterior ? ' checked' : ''} style="width:auto"> firmada</label><div class="muted">${esc(b.keyLocation || 'Sin llave')}</div></td>
@@ -308,12 +308,13 @@
             <label class="f">Modelo</label><input name="model" value="${esc(f.model)}">
             <label class="f">Eslora (m)</label><input name="eslora" type="number" step="0.1" value="${esc(f.eslora)}">
             <label class="f">Propietario</label><input name="owner" value="${esc(f.owner)}">
-            <label class="f">Contacto (email o teléfono)</label><input name="contact" value="${esc(f.contact)}">
+            <label class="f">Teléfono (para WhatsApp)</label><input name="contact" value="${esc(f.contact)}">
+            <label class="f">Correo del propietario (recibe los informes automáticamente)</label><input name="email" type="email" value="${esc(f.email || '')}">
             <label class="f">Dónde está la llave</label><input name="keyLocation" value="${esc(f.keyLocation)}">
             <div class="actions"><button class="btn">${e ? 'Guardar' : 'Añadir'}</button>${e ? '<button type="button" class="btn ghost" data-act="cancelEdit">Cancelar</button> <button type="button" class="btn danger" data-act="delBoat" data-id="' + e.id + '">Borrar</button>' : ''}</div>
           </form></div>
         <div class="card"><h2>Importar desde Excel (CSV)</h2>
-          <p class="muted">Guarda tu Excel como CSV con estas columnas, en este orden: <b>atraque; nombre; modelo; eslora; propietario; contacto; modalidad (exterior/interior)</b>. Separador punto y coma o coma. La primera fila puede ser la cabecera.</p>
+          <p class="muted">Guarda tu Excel como CSV con estas columnas, en este orden: <b>atraque; nombre; modelo; eslora; propietario; teléfono; modalidad (exterior/interior); correo</b>. Separador punto y coma o coma. La primera fila puede ser la cabecera.</p>
           <input type="file" id="csvFile" accept=".csv,text/csv">
           <div class="actions"><button class="btn ghost" data-act="csvTemplate">Descargar plantilla</button></div>
         </div>
@@ -527,7 +528,8 @@
     const link = reportLink(v);
     const msg = encodeURIComponent(`Hola, te enviamos el informe de revisión visual de ${b.name} (${fmtDate(v.date)}): ${link}`);
     const phone = String(b.contact || '').replace(/\D/g, '');
-    return `<div class="actions"><button class="btn ghost" data-act="copyLink" data-link="${esc(link)}">Copiar enlace del informe</button>
+    const mail = b.email ? `<p class="muted">✉️ El informe se envía automáticamente por correo a <b>${esc(b.email)}</b>.</p>` : '<p class="muted">Este barco no tiene correo del propietario: envía el informe con estos botones.</p>';
+    return mail + `<div class="actions"><button class="btn ghost" data-act="copyLink" data-link="${esc(link)}">Copiar enlace del informe</button>
       <a class="btn ghost" target="_blank" rel="noopener" href="https://wa.me/${phone.length >= 9 ? (phone.length === 9 ? '34' + phone : phone) : ''}?text=${msg}">Enviar por WhatsApp</a></div>`;
   }
 
@@ -653,7 +655,7 @@
           if (S.visits.some((x) => x.boatId === d.id && x.closedAt)) { toast('Tiene informes guardados: desactívalo en lugar de borrarlo.', 3500); break; }
           S.boats = S.boats.filter((x) => x.id !== d.id); S.visits = S.visits.filter((x) => x.boatId !== d.id); ui.editBoat = null; saveUI(); save(); route(); break;
         }
-        case 'csvTemplate': download('plantilla_barcos.csv', 'atraque;nombre;modelo;eslora;propietario;contacto;modalidad\nB-18;Mar Azul;Bavaria 38;11.7;Nombre Apellido;600000000;interior\n'); break;
+        case 'csvTemplate': download('plantilla_barcos.csv', 'atraque;nombre;modelo;eslora;propietario;telefono;modalidad;correo\nB-18;Mar Azul;Bavaria 38;11.7;Nombre Apellido;600000000;interior;propietario@ejemplo.com\n'); break;
         case 'closeInc': { const i = S.incidents.find((x) => x.id === d.id); i.status = 'cerrada'; i.closedAt = new Date().toISOString(); save(); route(); break; }
         case 'quoteDone': { const q = S.quotes.find((x) => x.id === d.id); q.status = 'enviado'; save(); route(); break; }
         case 'exportBilling': {
@@ -717,8 +719,8 @@
     if (t.id === 'csvFile' && t.files[0]) {
       const rows = parseCSV(await t.files[0].text()); let n = 0, upd = 0;
       rows.forEach((r) => {
-        const [berth, name, model, eslora, owner, contact, modalidad] = r; if (!berth || !name) return;
-        const data = { berth: berth.toUpperCase(), name, model: model || '', eslora: parseFloat(String(eslora || '').replace(',', '.')) || '', owner: owner || '', contact: contact || '', modalidad: /int/i.test(modalidad || '') ? 'interior' : 'exterior' };
+        const [berth, name, model, eslora, owner, contact, modalidad, email] = r; if (!berth || !name) return;
+        const data = { berth: berth.toUpperCase(), name, model: model || '', eslora: parseFloat(String(eslora || '').replace(',', '.')) || '', owner: owner || '', contact: contact || '', modalidad: /int/i.test(modalidad || '') ? 'interior' : 'exterior', email: (email || '').trim().toLowerCase() };
         const ex = S.boats.find((b) => b.berth.toUpperCase() === data.berth);
         if (ex) { Object.assign(ex, data); upd++; } else { S.boats.push({ id: uid(), ...data, active: true, authInterior: false, keyLocation: '' }); n++; }
       });
