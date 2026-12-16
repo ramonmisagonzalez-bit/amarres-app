@@ -47,6 +47,8 @@ create table if not exists public.items (
   updated_by uuid default auth.uid(),
   primary key (port_id, kind, id)
 );
+alter table public.items drop constraint if exists items_kind_check;
+alter table public.items add constraint items_kind_check check (kind in ('settings', 'boats', 'workers', 'visits', 'incidents', 'quotes', 'prefs'));
 create index if not exists items_report_token on public.items ((data->>'reportToken')) where kind = 'visits';
 create index if not exists items_visit_boat on public.items (port_id, (data->>'boatId')) where kind = 'visits';
 
@@ -108,6 +110,7 @@ create policy items_owner_read on public.items for select using (
   (kind = 'boats' and public.owns_boat(port_id, id)) or
   (kind = 'visits' and data->>'closedAt' is not null and public.owns_boat(port_id, data->>'boatId')) or
   (kind = 'quotes' and public.owns_boat(port_id, data->>'boatId')) or
+  (kind = 'prefs' and public.owns_boat(port_id, data->>'boatId')) or
   (kind in ('workers', 'settings') and public.is_owner_in(port_id))
 );
 
@@ -213,6 +216,31 @@ language sql stable security definer set search_path = public as $$
   where public.is_admin()
   order by p.created_at;
 $$;
+
+-- El propietario elige sus días de revisión del mes siguiente (antes del día de cierre que fija el puerto)
+create or replace function public.set_preferences(p_port uuid, p_boat text, p_month text, p_dates text[]) returns text
+language plpgsql security definer set search_path = public as $$
+declare cutoff int; m date; d text; pid text;
+begin
+  if not (public.owns_boat(p_port, p_boat) or public.is_office(p_port)) then raise exception 'Sin permiso sobre este barco'; end if;
+  if p_month !~ '^\d{4}-\d{2}$' then raise exception 'Mes no válido'; end if;
+  m := (p_month || '-01')::date;
+  select coalesce((data->>'prefsCutoffDay')::int, 25) into cutoff from public.items where port_id = p_port and kind = 'settings' and id = 'port';
+  cutoff := coalesce(cutoff, 25);
+  if not public.is_office(p_port) and (current_date >= m or current_date > (m - interval '1 month')::date + (cutoff - 1)) then
+    return 'cerrado';
+  end if;
+  foreach d in array coalesce(p_dates, '{}') loop
+    if left(d, 7) <> p_month then raise exception 'Fecha fuera del mes'; end if;
+  end loop;
+  pid := p_boat || ':' || p_month;
+  insert into public.items (port_id, kind, id, data) values (p_port, 'prefs', pid,
+    jsonb_build_object('id', pid, 'boatId', p_boat, 'month', p_month, 'dates', to_jsonb(p_dates), 'updatedAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')))
+  on conflict (port_id, kind, id) do update set data = excluded.data, updated_at = now(), updated_by = auth.uid();
+  return 'ok';
+end;
+$$;
+grant execute on function public.set_preferences(uuid, text, text, text[]) to authenticated;
 
 grant execute on function public.get_report(text) to anon, authenticated;
 grant execute on function public.request_quote(text) to anon, authenticated;

@@ -35,7 +35,7 @@
   let ME = null;            // { user, port_id, role, name }
   let synced = {};          // kind -> { id: json } último estado guardado en la nube
   let syncTimer = null, syncing = false, dirty = false;
-  const KINDS = ['boats', 'workers', 'visits', 'incidents', 'quotes'];
+  const KINDS = ['boats', 'workers', 'visits', 'incidents', 'quotes', 'prefs'];
   const token = () => { const a = new Uint8Array(18); crypto.getRandomValues(a); return Array.from(a, (x) => x.toString(16).padStart(2, '0')).join(''); };
   const reportLink = (v) => `${location.origin}${location.pathname}#informe/${v.reportToken}`;
   function setStatus(txt, warn) { const b = $('#banner'); if (!b) return; b.textContent = txt; b.style.background = warn ? '#fbe4e2' : (CLOUD ? '#e3f4ea' : ''); b.style.color = warn ? '#8a1c15' : (CLOUD ? '#155c3b' : ''); }
@@ -132,7 +132,7 @@
         checklist: DEFAULT_CHECKLIST,
         hasMap: false,
       },
-      workers, boats, visits: [], incidents: [], quotes: [],
+      workers, boats, visits: [], incidents: [], quotes: [], prefs: [],
     };
     planMonth(monthOf(today()));
     save();
@@ -141,6 +141,7 @@
   function load() {
     try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
     if (!S || !S.port) seed();
+    S.prefs ||= [];
   }
 
   const boatById = (id) => S.boats.find((b) => b.id === id);
@@ -170,21 +171,28 @@
     const groups = {};
     S.boats.filter((b) => b.active).forEach((b) => { (groups[pantalanOf(b.berth)] ||= []).push(b); });
     const pans = Object.keys(groups).sort();
-    let created = 0;
+    let created = 0, moved = 0;
     pans.forEach((p, i) => {
       const worker = S.workers.length ? S.workers[i % S.workers.length].id : null;
       [first, second].forEach((half, h) => {
         const date = half[i % half.length];
         groups[p].sort((a, b) => berthNum(a.berth) - berthNum(b.berth)).forEach((b) => {
-          const exists = S.visits.some((v) => v.boatId === b.id && v.type === 'ordinaria' && monthOf(v.date) === month && v.half === h);
-          if (exists) return;
-          S.visits.push({ id: uid(), boatId: b.id, date, half: h, type: 'ordinaria', workerId: worker, status: 'pendiente', points: null, startedAt: null, closedAt: null });
+          // Si el propietario eligió día para esta quincena, se respeta
+          const pref = (prefsFor(b.id, month)?.dates || []).find((d) => half.includes(d));
+          const target = pref || date;
+          const ex = S.visits.find((v) => v.boatId === b.id && v.type === 'ordinaria' && monthOf(v.date) === month && v.half === h);
+          if (ex) { if (ex.status === 'pendiente' && ex.date !== target) { ex.date = target; moved++; } return; }
+          S.visits.push({ id: uid(), boatId: b.id, date: target, half: h, type: 'ordinaria', workerId: worker, status: 'pendiente', points: null, startedAt: null, closedAt: null });
           created++;
         });
       });
     });
-    return { created };
+    return { created, moved };
   }
+  const prefsFor = (boatId, month) => (S.prefs || []).find((x) => x.boatId === boatId && x.month === month);
+  const nextMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + 1); return monthOf(ymd(d)); };
+  function prefsDeadline(month) { const [y, m] = month.split('-').map(Number); const cut = S.port.prefsCutoffDay || 25; return ymd(new Date(y, m - 2, cut)); }
+  const prefsOpen = (month) => today() <= prefsDeadline(month);
 
   // ---------- navegación ----------
   function go(hash) { location.hash = hash; }
@@ -341,7 +349,8 @@
       <div class="card"><div class="actions" style="margin-top:0;align-items:center">
         <input type="month" id="monthPick" value="${m}" style="width:auto">
         <button class="btn" data-act="plan">Planificar el mes</button>
-        <span class="muted">Días de revisión: ${S.port.reviewDays.map((d) => WEEKDAYS[d]).join(', ')} (cámbialos en Ajustes). Crea dos revisiones por barco activo, una en cada quincena, agrupadas por pantalán. No duplica las que ya existen.</span>
+        <span class="muted">Días de revisión: ${S.port.reviewDays.map((d) => WEEKDAYS[d]).join(', ')} (cámbialos en Ajustes). Crea dos revisiones por barco activo, una en cada quincena, agrupadas por pantalán. Respeta los días que haya elegido cada propietario y no duplica las que ya existen. Puedes volver a pulsarlo cuando lleguen nuevas preferencias.</span>
+        <span class="muted"><b>${S.boats.filter((b) => b.active && prefsFor(b.id, m)).length} de ${S.boats.filter((b) => b.active).length}</b> propietarios han elegido sus días para ${esc(monthLabel(m))} (plazo: ${fmtDate(prefsDeadline(m))}).</span>
       </div></div>
       ${days || '<div class="card empty">No hay revisiones planificadas este mes. Pulsa «Planificar el mes».</div>'}`;
   }
@@ -397,6 +406,7 @@
     return `<h1>Ajustes</h1><div class="grid">
       <div class="card"><h2>Puerto</h2>
         <label class="f">Nombre del puerto</label><input data-port="name" value="${esc(p.name)}">
+        <label class="f">Los propietarios pueden elegir sus días del mes siguiente hasta el día</label><input type="number" min="1" max="28" data-port="prefsCutoffDay" value="${p.prefsCutoffDay || 25}">
         <label class="f">Días de revisión</label><div class="actions" style="margin-top:0">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<label><input type="checkbox" data-reviewday="${d}" style="width:auto"${p.reviewDays.includes(d) ? ' checked' : ''}> ${WEEKDAYS[d]}</label>`).join('')}</div>
         <label class="f">Atraques por pantalán (para el plano), ej. A:14, B:32, C:16</label><input data-port="berthsByPantalan" value="${esc(Object.entries(p.berthsByPantalan).map(([k, v]) => k + ':' + v).join(', '))}">
         <label class="f">Plano del puerto (imagen, opcional)</label><input type="file" id="mapFile" accept="image/*">
@@ -494,8 +504,25 @@
       ${b ? `<div class="card"><h2>${esc(b.name)} · ${esc(b.berth)}</h2>
         <div class="row"><span>Servicio</span><b>${b.active ? (b.modalidad === 'interior' ? 'Exterior + interior' : 'Solo exterior') : 'No contratado'}</b></div>
         <div class="row"><span>Próxima revisión</span><b>${next ? fmtDate(next.date) : '—'}</b></div>
+        ${b.active ? prefsHTML(b) : ''}
         <h3>Informes</h3>${reps.map((v) => `<div class="row" data-go="propietario/informe/${v.id}" style="cursor:pointer"><span>${fmtDT(v.closedAt)} · ${v.type === 'temporal' ? 'extra tras temporal' : 'ordinaria'}</span><span class="pill s-${v.status}">${VISIT_STATUS[v.status]}</span></div>`).join('') || '<div class="empty">Aún no hay informes.</div>'}
       </div>` : ''}`;
+  }
+
+  function prefsHTML(b) {
+    const m = nextMonth();
+    const dates = reviewDatesOfMonth(m);
+    const halves = [dates.filter((d) => +d.slice(8) <= 15), dates.filter((d) => +d.slice(8) > 15)];
+    const pr = prefsFor(b.id, m);
+    const chosen = pr?.dates || [];
+    const open = prefsOpen(m) || (ME ? ME.role !== 'propietario' : true);
+    const opt = (list, i) => `<select data-prefhalf="${i}"${open ? '' : ' disabled'}><option value="">Me da igual (lo decide el puerto)</option>${list.map((d) => { const dt = new Date(d + 'T12:00'); return `<option value="${d}"${chosen.includes(d) ? ' selected' : ''}>${WEEKDAYS[dt.getDay()]} ${fmtDate(d)}</option>`; }).join('')}</select>`;
+    return `<h3>Tus días de revisión · ${esc(monthLabel(m))}</h3>
+      <p class="muted">${open ? `Puedes elegir hasta el ${fmtDate(prefsDeadline(m))}. Después el puerto cierra el calendario del mes.` : 'El plazo para elegir ha terminado: el calendario de ese mes ya está cerrado.'}</p>
+      <label class="f">Primera quincena</label>${opt(halves[0], 0)}
+      <label class="f">Segunda quincena</label>${opt(halves[1], 1)}
+      ${open ? `<div class="actions"><button class="btn small" data-act="savePrefs" data-boat="${b.id}" data-month="${m}">Guardar mis días</button></div>` : ''}
+      ${pr ? `<p class="muted">Guardado el ${fmtDT(pr.updatedAt)}.</p>` : ''}`;
   }
 
   function viewReport(id) {
@@ -636,6 +663,20 @@
           const r = await sb.rpc('create_port', { p_name: n }); if (r.error) { toast(r.error.message); break; }
           ui.port = r.data; saveUI(); location.hash = 'oficina/ajustes'; await start(); toast('Puerto creado. Configúralo y añade a su oficina.', 4000); break;
         }
+        case 'savePrefs': {
+          const dates = [...document.querySelectorAll('[data-prefhalf]')].map((x) => x.value).filter(Boolean);
+          if (CLOUD) {
+            const r = await sb.rpc('set_preferences', { p_port: ME.port_id, p_boat: d.boat, p_month: d.month, p_dates: dates });
+            if (r.error) { toast(r.error.message); break; }
+            if (r.data === 'cerrado') { toast('El plazo para elegir ya ha terminado.'); break; }
+            if (ME.role === 'propietario') { await refresh(true); toast('Tus días se han guardado.'); break; }
+          }
+          const pid = d.boat + ':' + d.month;
+          const rec = { id: pid, boatId: d.boat, month: d.month, dates, updatedAt: new Date().toISOString() };
+          const i = S.prefs.findIndex((x) => x.id === pid); if (i >= 0) S.prefs[i] = rec; else S.prefs.push(rec);
+          if (CLOUD) { synced.prefs = synced.prefs || {}; synced.prefs[pid] = JSON.stringify(rec); }
+          save(); route(); toast('Días guardados.'); break;
+        }
         case 'gotoDate': ui.revDate = d.date; saveUI(); route(); break;
         case 'quote': {
           if (CLOUD) { const r = await sb.rpc('request_quote', { p_token: v.reportToken }); if (r.error || !r.data) toast('No se pudo enviar.'); else { toast('Petición enviada al puerto.'); dirty = false; await refresh(true); } break; }
@@ -643,7 +684,7 @@
           S.quotes.push({ id: uid(), visitId: v.id, boatId: v.boatId, text: issues, createdAt: new Date().toISOString(), status: 'pedido' });
           save(); route(); toast('Petición enviada al puerto.'); break;
         }
-        case 'plan': { const r = planMonth(ui.month || monthOf(today())); save(); route(); toast(r.error || `${r.created} revisiones creadas.`); break; }
+        case 'plan': { const r = planMonth(ui.month || monthOf(today())); save(); route(); toast(r.error || `${r.created} revisiones creadas${r.moved ? `, ${r.moved} movidas a la fecha elegida por el propietario` : ''}.`); break; }
         case 'temporal': {
           const b = boatById(d.id); const dt = new Date(); dt.setDate(dt.getDate() + 1);
           S.visits.push({ id: uid(), boatId: b.id, date: ymd(dt), type: 'temporal', workerId: S.workers[0]?.id || null, status: 'pendiente', points: null, startedAt: null, closedAt: null });
@@ -707,7 +748,7 @@
       if (t.dataset.port === 'berthsByPantalan') {
         const o = {}; t.value.split(',').forEach((s) => { const [k, n] = s.split(':'); if (k && +n) o[k.trim().toUpperCase()] = Math.min(+n, 200); });
         S.port.berthsByPantalan = o;
-      } else S.port[t.dataset.port] = t.value;
+      } else S.port[t.dataset.port] = t.type === 'number' ? +t.value : t.value;
       save(); route(); return;
     }
     if (t.matches('[data-reviewday]')) {
@@ -745,7 +786,7 @@
 
   // ---------- nube ----------
   function rowsToState(rows) {
-    const st = { version: 1, port: null, boats: [], workers: [], visits: [], incidents: [], quotes: [] };
+    const st = { version: 1, port: null, boats: [], workers: [], visits: [], incidents: [], quotes: [], prefs: [] };
     synced = {}; KINDS.forEach((k) => (synced[k] = {})); synced.settings = {};
     rows.forEach((r) => {
       if (r.kind === 'settings') { st.port = r.data; synced.settings[r.id] = JSON.stringify(r.data); }
@@ -919,12 +960,12 @@
       window.addEventListener('online', () => { dirty = true; syncUp(); });
       setInterval(refresh, 60000);
     }
-    if (!ME.port_id) { S = { port: { name: 'AMARRES' }, boats: [], workers: [], visits: [], incidents: [], quotes: [] }; setStatus(`Administrador · ${session.user.email}`); route(); return; }
+    if (!ME.port_id) { S = { port: { name: 'AMARRES' }, boats: [], workers: [], visits: [], incidents: [], quotes: [], prefs: [] }; setStatus(`Administrador · ${session.user.email}`); route(); return; }
     try {
       const rows = await fetchAll();
       if (!rows.length && ME.role !== 'propietario') {
         // Puerto nuevo: ajustes iniciales, sin barcos de ejemplo
-        S = { version: 1, port: { name: chosen.name || 'Mi puerto', reviewDays: [1, 3, 5], prices: { exterior: 30, interior: 30, temporal: 12, vatIncluded: true, vat: 21 }, berthsByPantalan: {}, checklist: DEFAULT_CHECKLIST, hasMap: false }, boats: [], workers: [], visits: [], incidents: [], quotes: [] };
+        S = { version: 1, port: { name: chosen.name || 'Mi puerto', reviewDays: [1, 3, 5], prices: { exterior: 30, interior: 30, temporal: 12, vatIncluded: true, vat: 21 }, berthsByPantalan: {}, checklist: DEFAULT_CHECKLIST, hasMap: false }, boats: [], workers: [], visits: [], incidents: [], quotes: [], prefs: [] };
         synced = {}; KINDS.forEach((k) => (synced[k] = {})); synced.settings = {};
         save();
       } else {
