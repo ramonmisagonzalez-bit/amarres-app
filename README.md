@@ -35,3 +35,12 @@ Para activarla:
 4. Publicar la carpeta en una dirección web para abrirla desde cualquier móvil.
 
 Simplificaciones del piloto, a revisar antes de crecer: fotos en carpeta pública con nombres imposibles de adivinar; datos de cada puerto guardados como documentos JSON (cómodo para cambiar rápido; con muchos puertos convendrá pasar a tablas separadas).
+
+## Novedades (19-dic-2026) · preparación del piloto
+
+- **Niveles de revisión** que elige el propietario: **Básica** (desde el muelle) y **Completa** (subiendo a bordo, solo exterior: todas las amarras, costado exterior y cubierta). Para la Completa, el propietario **autoriza subir a bordo en la app** (queda guardado quién y cuándo, y puede retirarla). Sin autorización, se revisa desde el muelle. El revisor ve en la ruta el nivel y los puntos de cada barco.
+- **Normas que impone la app:** botón «Empezar revisión» (guarda hora y ubicación de inicio); foto obligatoria en cada punto, hecha con la cámara, con hora y ubicación; no se puede cerrar con puntos sin revisar; el informe muestra hora de inicio, fin y duración.
+- **Revisores:** foto y nombre del revisor en el informe («Revisado por…»). El propietario valora cada informe de 1 a 5 estrellas con comentario opcional. Las notas solo las ve la oficina (pestaña Revisores, con resumen por revisor); los revisores no.
+- **Altas de propietarios** por enlace o QR del puerto (pestaña Altas, con cartel imprimible). Se cruzan con la lista de atraques por número de atraque y matrícula; lo que no cuadra se marca «Revisar». La oficina aprueba.
+- **Importar la lista de atraques** desde Excel guardado como CSV, reconociendo las columnas por su título. Si no cuadra, el barco queda marcado «Revisar» sin pisar datos.
+- Tras este cambio hay que volver a ejecutar `supabase/schema.sql` entero en Supabase.
